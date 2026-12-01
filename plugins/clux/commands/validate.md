@@ -188,12 +188,12 @@ Prompt the agent to run these checks and return structured results. Do NOT modif
    ```bash
    BG=$(tmux show-option -gqv @claude-notify-bg)
    FG=$(tmux show-option -gqv @claude-notify-fg)
-   [ -n "$BG" ] && echo "OK  @claude-notify-bg ($BG)" || echo "INFO @claude-notify-bg (using default: yellow)"
-   [ -n "$FG" ] && echo "OK  @claude-notify-fg ($FG)" || echo "INFO @claude-notify-fg (using default: black)"
+   [ -n "$BG" ] && echo "OK  @claude-notify-bg ($BG)" || echo "INFO @claude-notify-bg (using default: #EBCB8B)"
+   [ -n "$FG" ] && echo "OK  @claude-notify-fg ($FG)" || echo "INFO @claude-notify-fg (using default: #2E3440)"
    ```
-6. **Per-notification preferences** — show current effective values:
+6. **Per-notification preferences** — show current effective values. `/clux:setup` asks about the first three types only: they are the events that can need the user. The last four have no question and are off by default:
    ```bash
-   for TYPE in notification stop failure quota prompt teammate; do
+   for TYPE in notification failure quota stop prompt teammate sessionend; do
        VIS=$(tmux show-option -gqv "@claude-notify-${TYPE}-visual")
        SND=$(tmux show-option -gqv "@claude-notify-${TYPE}-sound")
        echo "INFO ${TYPE}: visual=${VIS:-default} sound=${SND:-default}"
@@ -208,7 +208,7 @@ Prompt the agent to run these checks and return structured results. Do NOT modif
        source "$HELPERS"
        PLAYER=$(detect_sound_player)
        ANY_SOUND_ON=0
-       for TYPE in notification stop prompt; do
+       for TYPE in notification failure quota stop prompt teammate sessionend; do
            [ "$(get_notification_sound_enabled "$TYPE")" = "on" ] && ANY_SOUND_ON=1
        done
        if [ -n "$PLAYER" ]; then
@@ -218,7 +218,7 @@ Prompt the agent to run these checks and return structured results. Do NOT modif
        else
            echo "INFO no audio player detected (sound defaults to off on this system)"
        fi
-       for TYPE in notification stop prompt; do
+       for TYPE in notification failure quota stop prompt teammate sessionend; do
            if [ "$(get_notification_sound_enabled "$TYPE")" = "on" ]; then
                FILE=$(get_notification_sound_file "$TYPE")
                if [ -z "$FILE" ]; then
@@ -554,12 +554,14 @@ Prompt the agent to run these checks and return structured results. Do NOT modif
 
    AGENTS=$(tmux show-option -gqv @clux-agents-command)
    [ -n "$AGENTS" ] && echo "OK  @clux-agents-command ($AGENTS)" \
-                    || echo "INFO @clux-agents-command (using default: claude agents --cwd \"\$PWD\")"
+                    || echo "INFO @clux-agents-command (using default: claude agents --cwd \"\$(pwd)\" --permission-mode auto)"
    case "$AGENTS" in
        *--allow-dangerously-skip-permissions*)
            echo "INFO @clux-agents-command carries --allow-dangerously-skip-permissions (confirmed during /clux:setup)" ;;
+       *--dangerously-skip-permissions*|*'--permission-mode bypassPermissions'*|*'--permission-mode=bypassPermissions'*)
+           echo "INFO @clux-agents-command turns off permission prompts in every workspace (chosen during /clux:setup)" ;;
    esac
-   # The literal $PWD must have survived into the option, not been expanded at
+   # The literal $(pwd) or $PWD must have survived into the option, not been expanded at
    # set-option time. An expanded value pins every workspace to one directory.
    case "$AGENTS" in
        *'$PWD'*|*'$(pwd)'*|'') : ;;
@@ -598,12 +600,12 @@ Prompt the agent to run these checks and return structured results. Do NOT modif
 7. **Bar theming options** — effective values (INFO; every one has a working default):
    ```bash
    for OPT in @clux-bar-name-length:24 \
-              @clux-bar-name-attached-style:'bg=magenta,fg=black,bold' \
-              @clux-bar-name-detached-style:'fg=magenta' \
-              @clux-bar-window-active-style:'bg=blue,fg=white,bold' \
-              @clux-bar-window-inactive-style:'bg=brightblack,fg=white' \
-              @clux-bar-bracket-style:'fg=magenta' \
-              @clux-bar-separator-style:'fg=brightblack' \
+              @clux-bar-name-attached-style:'bg=#B48EAD,fg=#2E3440,bold' \
+              @clux-bar-name-detached-style:'fg=#B48EAD' \
+              @clux-bar-window-active-style:'bg=#81A1C1,fg=#ECEFF4,bold' \
+              @clux-bar-window-inactive-style:'bg=#4C566A,fg=#D8DEE9' \
+              @clux-bar-bracket-style:'fg=#B48EAD' \
+              @clux-bar-separator-style:'fg=#4C566A' \
               @clux-bar-window-open:'❰' @clux-bar-window-close:'❱' @clux-bar-separator:'│'; do
        NAME="${OPT%%:*}"
        DEFAULT="${OPT#*:}"
@@ -621,8 +623,8 @@ Prompt the agent to run these checks and return structured results. Do NOT modif
    ```bash
    for OPT in @clux-agent-glyph-busy:'*' @clux-agent-glyph-busy-frames:'- \ | /' \
               @clux-agent-glyph-needs:'!' @clux-agent-glyph-done:v @clux-agent-glyph-fail:x \
-              @clux-agent-busy-color:cyan @clux-agent-needs-color:yellow @clux-agent-done-color:green \
-              @clux-agent-fail-color:red \
+              @clux-agent-busy-color:'#88C0D0' @clux-agent-needs-color:'#EBCB8B,bold' @clux-agent-done-color:'#A3BE8C' \
+              @clux-agent-fail-color:'#BF616A' \
               @clux-agent-state-dir:"\${XDG_STATE_HOME:-\$HOME/.local/state}/clux/agents"; do
        NAME="${OPT%%:*}"
        DEFAULT="${OPT#*:}"
@@ -731,7 +733,7 @@ clux validate — health check results
     ✓ @clux_session_bar rendered (412 bytes)
     ✓ @clux-dir-resolver (autojump, binary present)
     ✓ @clux-editor (nvim)
-    ✓ @clux-agents-command (claude agents --cwd "$PWD")
+    ✓ @clux-agents-command (claude agents --cwd "$(pwd)" --permission-mode auto)
     ✓ @clux-picker (fzf, binary present)
     ✓ @clux-agent-refresh-command (run-shell -b /Users/me/.config/clux/scripts/session-bar-refresh.sh)
     ~ @clux-session-order (work,notes,scratch)
@@ -739,7 +741,7 @@ clux validate — health check results
 
   Bar theming:
     ~ @clux-bar-name-length (using default: 24)
-    ✓ @clux-bar-name-attached-style (bg=#81A1C1,fg=#2E3440,bold)
+    ✓ @clux-bar-name-attached-style (bg=#B48EAD,fg=#2E3440,bold)
     ~ @clux-bar-window-open (using default: ❰)
     …
 
@@ -752,20 +754,21 @@ clux validate — health check results
     ~ @clux-agent-glyph-needs (using default: !)
     ~ @clux-agent-glyph-done (using default: v)
     ~ @clux-agent-glyph-fail (using default: x)
-    ~ @clux-agent-busy-color (using default: cyan)
-    ~ @clux-agent-needs-color (using default: yellow)
-    ~ @clux-agent-done-color (using default: green)
-    ~ @clux-agent-fail-color (using default: red)
+    ~ @clux-agent-busy-color (using default: #88C0D0)
+    ~ @clux-agent-needs-color (using default: #EBCB8B,bold)
+    ~ @clux-agent-done-color (using default: #A3BE8C)
+    ~ @clux-agent-fail-color (using default: #BF616A)
     ~ @clux-agent-state-dir (using default: ~/.local/state/clux/agents)
     ✓ agent state dir exists (~/.local/state/clux/agents)
 
   Per-notification preferences:
     notification:  visual=on   sound=on
-    stop:          visual=on   sound=off
     failure:       visual=on   sound=on
     quota:         visual=on   sound=on
-    prompt:        visual=off  sound=off
-    teammate:      visual=off  sound=off
+    stop:          visual=default  sound=default
+    prompt:        visual=default  sound=default
+    teammate:      visual=default  sound=default
+    sessionend:    visual=default  sound=default
 
   Audio playback:
     ✓ audio player (paplay)

@@ -100,3 +100,61 @@ SKILL="$REPO_ROOT/plugins/clux/skills/configuring-tmux/SKILL.md"
         false
     }
 }
+
+@test "setup-skill: each notification question is single-select and has a Nothing option" {
+    local section
+    section="$(awk '/^### 3\.6/ { f = 1 } /^### 3\.7/ { f = 0 } f' "$SKILL")"
+    local missing="" part
+    for part in 'label: "Visual and sound"' 'label: "Visual only"' 'label: "Sound only"' \
+                'label: "Nothing"' 'multiSelect: false'; do
+        printf '%s\n' "$section" | grep -qF -- "$part" || missing="$missing [$part]"
+    done
+    [ -z "$missing" ] || { echo "section 3.6 lost:$missing"; false; }
+    [[ "$section" != *'multiSelect: true'* ]]
+}
+
+@test "setup-skill: the agents command question offers auto mode, then bypassPermissions" {
+    local section auto bypass
+    section="$(awk '/^### 3\.3/ { f = 1 } /^### 3\.4/ { f = 0 } f' "$SKILL")"
+    auto=$(printf '%s\n' "$section" | grep -nF 'label: "Auto mode"' | cut -d: -f1)
+    bypass=$(printf '%s\n' "$section" | grep -nF 'label: "Bypass permissions"' | cut -d: -f1)
+    [ -n "$auto" ] && [ -n "$bypass" ] && [ "$auto" -lt "$bypass" ]
+    printf '%s\n' "$section" | grep -qF -- '--permission-mode bypassPermissions'
+    # AskUserQuestion takes four options at most.
+    [ "$(printf '%s\n' "$section" | awk '/question: "What should run in/ { f = 1 } /^```$/ { f = 0 } f' | grep -c 'label:')" -le 4 ]
+}
+
+@test "setup-skill: the runtime default of the agents command is the one the skill states" {
+    local cmd='claude agents --cwd "$(pwd)" --permission-mode auto'
+    grep -qF -- "'$cmd'" "$SCRIPTS_DIR/new-workspace.sh"
+    grep -qF -- "Default \`$cmd\`" "$SKILL"
+}
+
+# 5.6.0: setup offers a notification only for an event that can need the
+# user. The three questions are the three types that are on by default.
+@test "setup-skill: 3.6 asks about notification, failure and quota, and no other type" {
+    local section asked
+    section="$(awk '/^### 3\.6/ { f = 1 } /^### 3\.7/ { f = 0 } f' "$SKILL")"
+    asked="$(printf '%s\n' "$section" | grep -oE '^\*\*Step [0-9]+:\*\* Ask about \*\*[a-z]+\*\*' | grep -oE '[a-z]+\*\*$' | tr -d '*' | tr '\n' ' ')"
+    [ "$asked" = "notification failure quota " ] || { echo "asked: $asked"; false; }
+}
+
+@test "setup-skill: the types 3.6 asks about are the types that are on by default" {
+    run bash -c "
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        source '$SCRIPTS_DIR/helpers.sh'
+        for t in notification stop failure quota prompt teammate sessionend; do
+            if [ \"\$(_get_notification_default_visual \"\$t\")\" = on ]; then printf '%s ' \"\$t\"; fi
+        done
+    "
+    [ "$status" -eq 0 ]
+    [ "$output" = "notification failure quota " ]
+}
+
+@test "setup-skill: 3.6 keeps a value that is set for a type with no question" {
+    local section
+    section="$(awk '/^### 3\.6/ { f = 1 } /^### 3\.7/ { f = 0 } f' "$SKILL")"
+    printf '%s\n' "$section" | grep -qF 'Keep a value that is already set'
+    # Detection must read each type, or there is no value to keep.
+    grep -qF 'for t in notification failure quota stop prompt teammate sessionend; do' "$SKILL"
+}

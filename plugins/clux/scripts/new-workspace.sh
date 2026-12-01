@@ -197,11 +197,11 @@ _clux_get_editor() {
     fi
 }
 
-# @clux-agents-command: default 'claude agents --cwd "$PWD"'. The literal
-# $PWD must survive — it is expanded by the target pane's own shell after
-# send-keys, not by this script — so the fallback here is single-quoted.
+# @clux-agents-command: the default runs background sessions in auto mode. The
+# literal $(pwd) must survive — it is expanded by the target pane's own shell
+# after send-keys, not by this script — so the fallback here is single-quoted.
 _clux_get_agents_command() {
-    get_tmux_option "@clux-agents-command" 'claude agents --cwd "$PWD"'
+    get_tmux_option "@clux-agents-command" 'claude agents --cwd "$(pwd)" --permission-mode auto'
 }
 
 EDITOR_CMD=$(_clux_get_editor)

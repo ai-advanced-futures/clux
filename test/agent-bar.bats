@@ -47,7 +47,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh'
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=cyan]*#[default]alpha' ]
+    [ "$output" = '#[fg=#88C0D0]*#[default]alpha' ]
 }
 
 @test "agent-bar: no --frame, one-column mode for a named session (unmodified script)" {
@@ -58,7 +58,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' alpha
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=yellow]!#[default]' ]
+    [ "$output" = '#[fg=#EBCB8B,bold]!#[default]' ]
 }
 
 @test "agent-bar: --frame 2 stays roll-up mode (zero args after the shift), busy glyph is frame 2" {
@@ -69,7 +69,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' --frame 2
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=cyan]|#[default]alpha' ]
+    [ "$output" = '#[fg=#88C0D0]|#[default]alpha' ]
 }
 
 @test "agent-bar: --frame 2 <session> stays one-column mode, busy glyph is frame 2" {
@@ -80,7 +80,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' --frame 2 my-session
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=cyan]|#[default]' ]
+    [ "$output" = '#[fg=#88C0D0]|#[default]' ]
 }
 
 @test "agent-bar: --frame 3 '' is one-column mode with an explicitly empty name" {
@@ -102,7 +102,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' --frame 2 alpha
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=yellow]!#[default]' ]
+    [ "$output" = '#[fg=#EBCB8B,bold]!#[default]' ]
 
     _stage $'alpha\tfinished'
     run bash -c "
@@ -111,7 +111,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' --frame 2 alpha
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=green]v#[default]' ]
+    [ "$output" = '#[fg=#A3BE8C]v#[default]' ]
 }
 
 @test "agent-bar: --frame with a non-numeric value is frame 0, and the value IS consumed" {
@@ -122,7 +122,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' --frame x my-session
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=cyan]-#[default]' ]
+    [ "$output" = '#[fg=#88C0D0]-#[default]' ]
 }
 
 @test "agent-bar: --frame as the last argument with no value is frame 0, roll-up mode" {
@@ -133,7 +133,7 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' --frame
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=cyan]-#[default]alpha' ]
+    [ "$output" = '#[fg=#88C0D0]-#[default]alpha' ]
 }
 
 @test "agent-bar: never reads @clux_frame_idx — stays a pure function of its arguments" {
@@ -158,12 +158,12 @@ _stage() {
         '$STAGED_DIR/agent-bar.sh' alpha
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=red]x#[default]' ]
+    [ "$output" = '#[fg=#BF616A]x#[default]' ]
     run bash -c "
         export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
         export HOME='$BATS_TEST_TMPDIR/home'
         '$STAGED_DIR/agent-bar.sh' --frame 3
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=red]x#[default]alpha' ]
+    [ "$output" = '#[fg=#BF616A]x#[default]alpha' ]
 }

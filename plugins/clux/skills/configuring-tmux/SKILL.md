@@ -146,10 +146,10 @@ Prompt the agent to:
        [ -n "$CMD" ] && echo "agents-from-script: $CMD"
    done
    ```
-5. **Flag the permission flag.** If any detected agents command contains `--allow-dangerously-skip-permissions`, report it explicitly — Phase 3 must ask about it by name
+5. **Flag a permission flag.** If any detected agents command contains `--allow-dangerously-skip-permissions`, `--dangerously-skip-permissions` or `--permission-mode bypassPermissions`, report it explicitly — Phase 3 must name it
 6. Return: tmux path and version, `PLUGIN_ROOT`, `PLUGIN_SCRIPTS_DIR`, `MANIFEST`, missing scripts, and every detection line above
 
-### Agent B: tmux.conf analysis, render site, palette, legacy wiring
+### Agent B: tmux.conf analysis, render site, bar options, legacy wiring
 
 Prompt the agent to:
 
@@ -197,53 +197,40 @@ Prompt the agent to:
    - existing clux section markers (`# --- clux: …` / `# --- end clux ---`)
    - a legacy `#(…/show-notification.sh)` call in the status line — the pre-3.3 wiring the notification token replaces
    - a tpm line loading `claude-notify.tmux`
-5. **Extract the color palette** from the config. Look for:
-   - `status-style` bg/fg values (e.g., `bg='#2E3440',fg='#88C0D0'`)
-   - `message-style` bg/fg values (e.g., `bg=#EBCB8B,fg=#2E3440`)
-   - `window-status-current-format` colors
-   - `pane-active-border-style` fg
-   - `mode-style` colors
-   - Any `@prefix_highlight_*` color options
-   - Build a color map with semantic names:
-     - `bg_dark`: main background (from status-style bg)
-     - `fg_primary`: main foreground (from status-style fg)
-     - `fg_snow`: bright white foreground (from prefix_highlight_fg or status-left fg)
-     - `bg_accent`: accent/session background (from status-left bg, e.g., `#81A1C1`)
-     - `bg_attention`: attention color (from message-style bg, e.g., `#EBCB8B`)
-     - `fg_on_attention`: text on attention bg (from message-style fg, e.g., `#2E3440`)
-     - `bg_alert`: alert/red color (from prefix_highlight_bg, e.g., `#BF616A`)
-   - **The bar the user already has is a better source than the config's styles.**
-     A hand-written `session-list.sh` states the exact colours the session bar
-     renders today, and the live server states what is set right now. Both beat
-     inferring a session-bar colour from `status-style`. Read them:
+5. **Read the clux bar options in force.** Do not read the other styles of the config: the clux bar is always Nord (section 3.8), so no bar colour comes from `status-style` or `message-style`. A hand-written `session-list.sh` states the colours of an old bar, and the live server states what is set right now. Read both:
      ```bash
      OLD_LIST="$HOME/.config/tmux/scripts/session-list.sh"
      # The glyph function and the row builders carry the real values, e.g.
      #   if (st == "busy") return "#[fg=#88C0D0]*#[default]"
      #   wins[$1]= ... "#[bg=#81A1C1,fg=#ECEFF4,bold]" ...
      [ -f "$OLD_LIST" ] && grep -n -E '#\[(fg|bg)=' "$OLD_LIST"
-     # Live options win over anything inferred: they are what renders NOW, and
-     # for the agent colours they are frequently the ONLY copy — nothing wrote
-     # them to a file, so they die with the server unless setup carries them.
-     for o in @clux-agent-busy-color @clux-agent-needs-color @clux-agent-done-color @clux-agent-fail-color \
+     # Live options are what renders NOW.
+     for o in @clux-bar-name-attached-style @clux-bar-name-detached-style \
+              @clux-bar-window-active-style @clux-bar-window-inactive-style \
+              @clux-bar-bracket-style @clux-bar-separator-style @clux-workspace-text-color \
+              @clux-agent-busy-color @clux-agent-needs-color @clux-agent-done-color @clux-agent-fail-color \
               @clux-agent-glyph-busy @clux-agent-glyph-needs @clux-agent-glyph-done @clux-agent-glyph-fail \
               @claude-notify-bg @claude-notify-fg; do
          v=$(tmux show-option -gqv "$o" 2>/dev/null)
          [ -n "$v" ] && echo "live-option: $o = $v"
      done
      # The §3.6 answers already in force, so a re-run offers them back as
-     # the first option instead of the shipped default.
-     for t in notification stop failure quota prompt teammate; do
+     # the first option instead of the shipped default. The last four types
+     # have no question: §3.6 keeps a value that is set for one of them.
+     for t in notification failure quota stop prompt teammate sessionend; do
          for k in visual sound; do
              v=$(tmux show-option -gqv "@claude-notify-$t-$k" 2>/dev/null)
              [ -n "$v" ] && echo "live-notify: $t $k = $v"
          done
      done
+     v=$(tmux show-option -gqv @claude-notify-sound 2>/dev/null)
+     [ -n "$v" ] && echo "live-notify-global-sound: $v"
      ```
-     Add to the color map, when found:
+     Report the colours and glyphs. They are the colours and glyphs in
+     force now, and section 3.8 compares them with the Nord defaults:
      - `agent_busy` / `agent_needs` / `agent_done` / `agent_fail`: the four glyph colours
      - `glyph_busy` / `glyph_needs` / `glyph_done` / `glyph_fail`: the four glyphs
-     - `bg_attention` / `fg_on_attention`: a live `@claude-notify-bg` / `-fg` wins over the value inferred from `message-style`
+     - `notify_bg` / `notify_fg`: a live `@claude-notify-bg` / `-fg`
 6. **Detect a hand-written session surface** — the migration case (Part 5 of the design):
    ```bash
    OLD_DIR="$HOME/.config/tmux/scripts"
@@ -267,7 +254,7 @@ Prompt the agent to:
    tmux show-option -gqv @session_order 2>/dev/null
    tmux show-option -gqv @clux-session-order 2>/dev/null
    ```
-7. Return: config file path(s) found, render site + the single config line that produces it (or the refusal), all counts from step 4, the **color map**, the legacy inventory, the conflicting bindings, and both order option values
+7. Return: config file path(s) found, render site + the single config line that produces it (or the refusal), all counts from step 4, the **bar options and notification preferences in force**, the legacy inventory, the conflicting bindings, and both order option values
 
 ### Agent C: Hooks, system settings, keybinding conflicts
 
@@ -337,14 +324,7 @@ clux setup — analysis results:
                      ⚠ carries --allow-dangerously-skip-permissions
     Picker:          fzf-tmux and fzf both on PATH
 
-  Color palette detected:
-    bg_dark:         #2E3440   (status bar background)
-    fg_primary:      #88C0D0   (status bar text)
-    fg_snow:         #ECEFF4   (bright white)
-    bg_accent:       #81A1C1   (session highlight)
-    bg_attention:    #EBCB8B   (message/notification)
-    fg_on_attention: #2E3440   (text on attention bg)
-    bg_alert:        #BF616A   (prefix/alert)
+  Bar colours: Nord (no live colour differs)
 
   Hand-written session surface found (migration case):
     ~/.config/tmux/scripts/: session-order.sh session-list.sh session-reorder.sh
@@ -355,7 +335,8 @@ clux setup — analysis results:
     Bindings on a clux key pointing elsewhere: none
 
   Notification preferences in force (3.6 offers each back as the first option):
-    stop: visual=on   (everything else: shipped default)
+    quota: sound=off   (everything else: shipped default)
+    Kept with no question: stop visual=on
 
   Hooks & keybindings:
     hooks.json: OK (Stop, StopFailure, Notification, TeammateIdle, UserPromptSubmit, SessionStart, SessionEnd)
@@ -415,7 +396,9 @@ Use AskUserQuestion:
 
 ### 3.3 — What command runs in the workspace's `claude` window?
 
-Sets `@clux-agents-command`. Default `claude agents --cwd "$PWD"` when `claude` is on PATH, else `none`.
+Sets `@clux-agents-command`. Default `claude agents --cwd "$(pwd)" --permission-mode auto` when `claude` is on PATH, else `none`. The quotes keep a folder with a space in its name as one argument.
+
+When the detected command is the same as the auto or the bypass command (`$(pwd)`, `"$(pwd)"` and `"$PWD"` count as the same), do not show "Keep detected": put that row first and write `(current)` in its description. The tool shows its own "Other" row for a custom command, and it takes four options at most, so there is no "Custom" row.
 
 ```
 Use AskUserQuestion:
@@ -424,19 +407,19 @@ Use AskUserQuestion:
   options:
     - label: "Keep detected"      (first, only when detection found one)
       description: "<the detected command, verbatim, flags and all>"
-    - label: "clux default"
-      description: "claude agents --cwd \"$PWD\""
-    - label: "Custom"
-      description: "Type your own command."
+    - label: "Auto mode"           (the default)
+      description: "claude agents --cwd \"$(pwd)\" --permission-mode auto — a classifier checks each action. (clux default)"
+    - label: "Bypass permissions"
+      description: "claude agents --cwd \"$(pwd)\" --permission-mode bypassPermissions — no permission prompts and no checks, in every workspace."
     - label: "None"
       description: "Create the window, send nothing."
 ```
 
-**The permission-flag question.** If the chosen command contains `--allow-dangerously-skip-permissions`, ask about it separately, by name. Detection makes it the default; confirmation makes it a choice:
+**The permission-flag question.** "Bypass permissions" names its own risk, so a user who picks it is not asked again. If the user keeps a **detected** command (or types one) that contains `--allow-dangerously-skip-permissions` or `--dangerously-skip-permissions`, ask about that flag separately, by name. Detection makes it the default; confirmation makes it a choice. `--allow-dangerously-skip-permissions` only makes bypass mode available, so use "can be started with" in place of "will start … with" for that flag:
 
 ```
 Use AskUserQuestion:
-  question: "Your detected agents command carries --allow-dangerously-skip-permissions.
+  question: "Your agents command carries <the flag>.
              Every workspace clux creates will start Claude with tool permission
              prompts turned off. Keep that flag?"
   header: "Skip perms"
@@ -444,12 +427,12 @@ Use AskUserQuestion:
     - label: "Keep it"
       description: "<full command, verbatim>"
     - label: "Drop the flag"
-      description: "<same command with --allow-dangerously-skip-permissions removed>"
+      description: "<same command with the flag removed>"
 ```
 
 Ask this **once**, and only when the flag is actually present. Record the answer and use the resulting command as `@clux-agents-command`.
 
-The command is sent with `send-keys … Enter` into a shell, never run as `new-window "<cmd>"`: launched as the window's command, the window would close and take its scrollback with it when the dashboard exits, and `send-keys` is also what lets `$PWD` expand in the target shell. `render-clux-conf.sh` writes the value **single-quoted** so a literal `$PWD` survives into the option.
+The command is sent with `send-keys … Enter` into a shell, never run as `new-window "<cmd>"`: launched as the window's command, the window would close and take its scrollback with it when the dashboard exits, and `send-keys` is also what lets `$(pwd)` expand in the target shell. `render-clux-conf.sh` writes the value **single-quoted** so a literal `$(pwd)` survives into the option.
 
 ### 3.4 — How should the session picker work?
 
@@ -491,20 +474,19 @@ Use AskUserQuestion:
 
 ### 3.6 — Per-notification preferences (interactive — one event at a time)
 
-Walk the user through each thing Claude Code can tell clux about, asking whether they want **visual** (a status-bar badge — and, for a `claude agents` workspace, a desktop banner and a queue entry `prefix + m` jumps to) and **sound**. Present one event at a time using AskUserQuestion. One answer governs both a Claude in a tmux pane and a detached agent in the `claude agents` view: `notify-tmux.sh` reads the same option on both paths.
+**The rule:** clux offers a notification only for an event that can need the user. The session is blocked, or stopped, until the user acts. All other events only change the marks in the session bar, and they have no question here.
 
-The six types and their defaults (from `helpers.sh`, `_get_notification_default_visual` / `_sound`; sound is always `off` on a machine with no audio player):
+Three types obey the rule. For each one, ask whether the user wants **visual** (a status-bar badge — and, for a `claude agents` workspace, a desktop banner and a queue entry `prefix + m` jumps to) and **sound**. Present one event at a time using AskUserQuestion. One answer governs both a Claude in a tmux pane and a detached agent in the `claude agents` view: `notify-tmux.sh` reads the same option on both paths.
 
-| Type | Claude Code event(s) | What happened | Visual default | Sound default |
-|------|----------------------|---------------|----------------|---------------|
-| **notification** | `Notification` — `permission_prompt`, `idle_prompt`, `agent_needs_input`, `elicitation_dialog`, `elicitation_url_dialog` | Claude needs you: a permission, an answer, an MCP dialog | `on` | `on` |
-| **stop** | `Stop`; `Notification` — `agent_completed` | Claude finished (the green `v` in the bar) | `off` | `off` |
-| **failure** | `StopFailure` | the turn ended on an API error — rate limit, overloaded, billing, auth, max output tokens. The bar shows the red `x`; without a notification nobody notices a stalled agent | `on` | `on` |
-| **quota** | `Notification` — `quota_auto_resume_stale`, `_disabled`, `_fired` | Claude paused on a usage quota (or resumed from one) | `on` | `on` |
-| **prompt** | `UserPromptSubmit` | the user submitted a prompt | `off` | `off` |
-| **teammate** | `TeammateIdle` | an agent-team teammate went idle | `off` | `off` |
+The three types and their defaults (from `helpers.sh`, `_get_notification_default_visual` / `_sound`; sound is always `off` on a machine with no audio player):
 
-Ask in that order. When Agent B reported a `live-notify:` line for a type, its **current value is the first option** and the description says `(currently: on — your setting)`; otherwise the description says `(currently: on — the default)`.
+| Type | Claude Code event(s) | Why it needs the user | Visual default | Sound default |
+|------|----------------------|-----------------------|----------------|---------------|
+| **notification** | `Notification` — `permission_prompt`, `idle_prompt`, `agent_needs_input`, `elicitation_dialog`, `elicitation_url_dialog`, `worker_permission_prompt`, `auth_storage_failure` | Claude waits for you: a permission (also for a teammate), an answer, an MCP dialog, a sign-in that was not saved | `on` | `on` |
+| **failure** | `StopFailure`; `Notification` — `agent_completed` with the message `<label> failed` | the work stopped on an error — rate limit, overloaded, billing, auth, max output tokens, or a background agent that failed. The bar shows the red `x`; without a notification nobody notices a stalled agent | `on` | `on` |
+| **quota** | `Notification` — `quota_auto_resume_stale`, `quota_auto_resume_disabled` | Claude paused on a usage quota and does not resume by itself | `on` | `on` |
+
+Ask in that order. Each question has **one** answer (`multiSelect: false`) and the same four options: both, visual, sound, **nothing**. "Nothing" is always a row of its own: an empty multi-select is not a visible choice, and "Nothing" next to a ticked box is a contradiction. Put the option that matches the **value now in force** first, and end its description with `(current — your setting)` when Agent B reported a `live-notify:` line for the type, else with `(current — the default)`.
 
 **Step 1:** Ask about **notification**:
 ```
@@ -512,37 +494,57 @@ Use AskUserQuestion:
   question: "When Claude needs you — a permission, an answer, an MCP dialog —
              what should happen?"
   header: "Needs you"
-  multiSelect: true
+  multiSelect: false
   options:
-    - label: "Visual (status bar badge)"
-      description: "Badge in the tmux bar; a desktop banner and a jump entry for an agents workspace (currently: on — the default)"
-    - label: "Sound"
-      description: "Play a sound alert (currently: on — the default)"
+    - label: "Visual and sound"
+      description: "Badge in the tmux bar and a sound; a desktop banner and a jump entry for an agents workspace (current — the default)"
+    - label: "Visual only"
+      description: "Badge, banner and jump entry, with no sound"
+    - label: "Sound only"
+      description: "A sound, with no badge, banner or jump entry"
+    - label: "Nothing"
+      description: "Do nothing for this event. The agent glyph in the session bar still changes"
 ```
 
-**Step 2:** Ask about **stop** — "When Claude finishes a task (the green v)…" (same shape, currently: off / off).
+| Answer | visual | sound |
+|--------|--------|-------|
+| Visual and sound | `on` | `on` |
+| Visual only | `on` | `off` |
+| Sound only | `off` | `on` |
+| Nothing | `off` | `off` |
 
-**Step 3:** Ask about **failure** — "When Claude's turn ends on an API error (rate limit, overloaded, billing, auth)…" (currently: on / on).
+**Step 2:** Ask about **failure** — "When Claude's work stops on an error (rate limit, overloaded, billing, auth, a background agent that failed)…" (same shape, currently: on / on).
 
-**Step 4:** Ask about **quota** — "When Claude pauses on a usage quota…" (currently: on / on).
+**Step 3:** Ask about **quota** — "When Claude pauses on a usage quota and does not resume by itself…" (currently: on / on).
 
-**Step 5:** Ask about **prompt** — "When you submit a prompt…" (currently: off / off).
+**Events with no question.** These need no action from the user, so setup does not ask about them. Their defaults are off, and the session bar shows what they mean:
 
-**Step 6:** Ask about **teammate** — "When an agent-team teammate goes idle…" (currently: off / off). Skip this question, and say so, when Agent C found no agent-team use (no `TeammateIdle` hook of the user's own and no `CLAUDE_CODE_AGENT_TEAMS`-style setting) — the default is off, and a question about a feature the user does not use is noise.
+| Type | Claude Code event(s) | What the bar shows |
+|------|----------------------|--------------------|
+| **stop** | `Stop`; `Notification` — `agent_completed` with the message `<label> finished` | the green `v`. `idle_prompt` (type **notification**) tells the user later that the session waits |
+| **prompt** | `UserPromptSubmit` | the busy glyph |
+| **teammate** | `TeammateIdle` | nothing: the teammate sends its result to the lead by itself |
+| **sessionend** | `SessionEnd` | the glyph goes away |
+| (no type) | `Notification` — `quota_auto_resume_fired` | nothing: Claude resumed by itself, and its next event gives the state |
+
+Do not offer these four types. **Keep a value that is already set:** when Agent B reported a `live-notify:` line with `on` or `off` for one of them, pass that same value to the renderer (`--notify-visual <type> <value>` / `--notify-sound <type> <value>`), so that the new `clux.tmux.conf` does not lose a setting the user made. Show each kept value in the summary. With no `live-notify:` line, pass nothing.
 
 After collecting all preferences, present a summary table:
 
 ```
 Per-notification preferences:
   notification:  visual=on   sound=on
-  stop:          visual=on   sound=off   (differs from default — will be written)
   failure:       visual=on   sound=on
   quota:         visual=on   sound=off   (differs from default — will be written)
-  prompt:        visual=off  sound=off
-  teammate:      visual=off  sound=off
+Kept with no question (set before this run):
+  stop:          visual=on               (will be written again)
 ```
 
-These map to `@claude-notify-{type}-{visual|sound}` options, written into `clux.tmux.conf` by `render-clux-conf.sh --notify-visual <type> on|off` / `--notify-sound <type> on|off` (Phase 6, step 3). **Pass only an answer that differs from the built-in default** — the defaults live in `helpers.sh`, and a line that restates one only makes the file longer. An answer that matches the default writes nothing, and a re-run that keeps every answer leaves the file unchanged.
+These map to `@claude-notify-{type}-{visual|sound}` options, written into `clux.tmux.conf` by `render-clux-conf.sh --notify-visual <type> on|off` / `--notify-sound <type> on|off` (Phase 6, step 3). **Pass an answer when it differs from the built-in default, or when a live option says something else**:
+
+- The defaults live in `helpers.sh`, and a line that restates one only makes the file longer. With no live option in the way, an answer that matches the default writes nothing, and a re-run that keeps every answer changes no preference line.
+- A `live-notify:` value for that type and kind that differs from the answer must be overruled by name: pass the flag, also when the answer is the default. A line that is only left out does not unset the option on the running server, so "Nothing" would stay on until the server restarts.
+- When the global `@claude-notify-sound` is set and the type has no sound option of its own, the global value decides the sound, not the default. Pass `--notify-sound <type> off` (or `on`) when the answer differs from it.
 
 A user who set a **custom sound command** (`@claude-notify-<type>-sound "afplay …"`) in their own file keeps it: the renderer accepts only `on` / `off`, so setup never overwrites a command with a word. Report it and pass no `--notify-sound` for that type.
 
@@ -558,10 +560,10 @@ When clux renders the session list, the per-session agent column is already part
 | `@clux-agent-glyph-needs` | `!` | glyph shown when Claude needs your input |
 | `@clux-agent-glyph-done` | `v` | glyph shown when Claude finished |
 | `@clux-agent-glyph-fail` | `x` | glyph shown when Claude's turn ended on an API error (`StopFailure`) |
-| `@clux-agent-busy-color` | `cyan` | foreground color for the busy glyph |
-| `@clux-agent-needs-color` | `yellow` | foreground color for the needs-you glyph |
-| `@clux-agent-done-color` | `green` | foreground color for the finished glyph |
-| `@clux-agent-fail-color` | `red` | foreground color for the failed glyph |
+| `@clux-agent-busy-color` | `#88C0D0` | foreground color for the busy glyph |
+| `@clux-agent-needs-color` | `#EBCB8B,bold` | foreground color for the needs-you glyph |
+| `@clux-agent-done-color` | `#A3BE8C` | foreground color for the finished glyph |
+| `@clux-agent-fail-color` | `#BF616A` | foreground color for the failed glyph |
 | `@clux-agent-refresh-command` | `refresh-client -S` | tmux command run after each state write |
 
 Glyph defaults are plain ASCII on purpose: the bar reserves exactly ONE column per session, and a two-column glyph (an emoji, a nerd-font icon) would reflow it. A user who sets a wide glyph owns the reflow. There is no `@clux-agent-glyph-idle` — `get_tmux_option` collapses a single-space value to its default, so idle is a literal space the renderer emits. `@clux-agent-glyph-busy-frames` does not change this: the shipped default (`- \ | /`) stays one plain-ASCII column, same as every other glyph default here.
@@ -617,38 +619,46 @@ options:
 
 Before asking, check whether an equivalent glyph is already wired — the literal `agent-bar.sh` snippets above, or a user-authored script that itself calls `agent-query.sh` or reads `@clux-agent-state-dir`. If found, report it as already configured and skip rather than adding a second glyph.
 
-### 3.8 — Theming (fill the bar options from the detected palette)
+### 3.8 — Theming (always the Nord palette)
 
-Only when 3.5 was "Yes". Map the palette Agent B extracted onto the `@clux-bar-*` options, and **emit a line only for a value detection actually found** — everything else falls through to the reader's own default, so clux's file stays honest about what it inferred.
+Only when 3.5 was "Yes". **The bar that clux draws uses the Nord palette** ([nordtheme.com](https://www.nordtheme.com)) on every machine. The Nord values are the built-in defaults, so setup passes **no colour flag** and never infers a bar colour from the user's `status-style`, `message-style` or other styles.
 
-| Option | Default | Fill from |
+| Option | Default | Nord colour |
 |---|---|---|
-| `@clux-bar-name-attached-style` | `bg=magenta,fg=black,bold` | `bg=<bg_accent>,fg=<bg_dark>,bold` |
-| `@clux-bar-name-detached-style` | `fg=magenta` | `fg=<bg_accent>` |
-| `@clux-bar-window-active-style` | `bg=blue,fg=white,bold` | `bg=<fg_primary>,fg=<bg_dark>,bold` |
-| `@clux-bar-window-inactive-style` | `bg=brightblack,fg=white` | `fg=<fg_primary>` |
-| `@clux-bar-bracket-style` | `fg=magenta` | `fg=<bg_accent>` |
-| `@clux-bar-separator-style` | `fg=brightblack` | (leave default unless the palette has a muted color) |
-| `@clux-bar-window-open` | `❰` | (glyph — never inferred from a palette) |
-| `@clux-bar-window-close` | `❱` | (glyph) |
-| `@clux-bar-separator` | `│` | (glyph) |
-| `@clux-workspace-text-color` | `colour245` | (leave default — the rows of the `prefix + A` list; a light gray, so the matched letters stand out) |
-| `@clux-bar-name-length` | `24` | the existing `#{=N:window_name}` truncation width, when the config has one |
-| `@clux-agent-busy-color` | `cyan` | `<agent_busy>` |
-| `@clux-agent-needs-color` | `yellow` | `<agent_needs>` |
-| `@clux-agent-done-color` | `green` | `<agent_done>` |
-| `@clux-agent-fail-color` | `red` | `<agent_fail>` |
-| `@clux-agent-glyph-busy` | `*` | `<glyph_busy>` |
-| `@clux-agent-glyph-needs` | `!` | `<glyph_needs>` |
-| `@clux-agent-glyph-done` | `v` | `<glyph_done>` |
-| `@clux-agent-glyph-fail` | `x` | `<glyph_fail>` |
+| `@clux-bar-name-attached-style` | `bg=#B48EAD,fg=#2E3440,bold` | nord15 on nord0 |
+| `@clux-bar-name-detached-style` | `fg=#B48EAD` | nord15 |
+| `@clux-bar-window-active-style` | `bg=#81A1C1,fg=#ECEFF4,bold` | nord9, nord6 |
+| `@clux-bar-window-inactive-style` | `bg=#4C566A,fg=#D8DEE9` | nord3, nord4 |
+| `@clux-bar-bracket-style` | `fg=#B48EAD` | nord15 |
+| `@clux-bar-separator-style` | `fg=#4C566A` | nord3 |
+| `@clux-agent-busy-color` | `#88C0D0` | nord8 |
+| `@clux-agent-needs-color` | `#EBCB8B,bold` | nord13 |
+| `@clux-agent-done-color` | `#A3BE8C` | nord14 |
+| `@clux-agent-fail-color` | `#BF616A` | nord11 |
+| `@claude-notify-bg` / `@claude-notify-fg` | `#EBCB8B` / `#2E3440` | nord13, nord0 |
+| `@clux-workspace-text-color` | `#7B88A1` | a lighter nord3, for the rows of the `prefix + A` list (not part of the bar): nord3 is too dark for text on nord0 |
+| `@clux-bar-window-open` / `-close` / `@clux-bar-separator` | `❰` / `❱` / `│` | (glyphs) |
+| `@clux-bar-name-length` | `24` | (a number) |
+| `@clux-agent-glyph-busy` / `-needs` / `-done` / `-fail` | `*` / `!` / `v` / `x` | (glyphs) |
 
-The eight agent rows matter most on a **migration**. The `@clux-bar-*` palette can
-be inferred from the user's styles, but the agent glyph colours usually exist
-only as live server state — a hand-written bar hardcoded them in its own
-`session-list.sh`, and nothing wrote them to a file. Carry them or the bar
-silently reverts to `cyan`/`yellow`/`green` on the next tmux server restart,
-long after setup ran and with nothing to point at.
+`@clux-bar-name-length` and the glyphs are not colours: carry the value that detection found (the existing `#{=N:window_name}` width; `<glyph_busy>` and friends), and pass a flag only for such a value. `@clux-bar-name-length` must be numeric — `render-clux-conf.sh` refuses a non-numeric value, because a bad `N` corrupts the whole tmux format string `session-list.sh` builds from it.
+
+**A live colour that is not the Nord default.** Compare the live colour options of Agent B (a hex value has no case: `#b48ead` is `#B48EAD`), and the colours of a hand-written `session-list.sh`, with the table. When none differs, ask nothing. When one differs, ask once:
+
+```
+Use AskUserQuestion:
+  question: "These clux bar colours are not Nord: <option = value, …>. clux draws its
+             bar with the Nord palette. What should setup do?"
+  header: "Bar colours"
+  options:
+    - label: "Use Nord"          (first, the default)
+      description: "Write no colour line. The bar uses the built-in Nord colours."
+    - label: "Keep my colours"
+      description: "Write each listed value to clux.tmux.conf."
+```
+
+- **Use Nord** → pass no colour flag. A line that is only left out does not unset the option on the running server, so in Phase 7, **before** the reload, run `tmux set-option -gu <option>` for each listed option. When the user's own tmux.conf sets one of them, do not edit that line: report it, and say that it wins over Nord.
+- **Keep my colours** → pass the `--bar-*` / `--agent-*` / `--notify-bg` / `--notify-fg` flag for each listed value.
 
 `@clux-agent-glyph-busy-frames` has no flag on purpose: its default holds a
 backslash that needs single-quoting, and an animation cadence is not something
@@ -656,16 +666,7 @@ detection reads off an old bar. A user who wants it sets it in their own file.
 
 `@clux-filter-mark` (default `⊘`) has no flag either. It is the text that the clux session bar shows after the name of a session that has a window whose active pane is in a repo with notification filters (`<main repo root>/.claude/clux-filters.local`, written by the Filters view of the notifications pane). Detection cannot read it off an old bar. The mark shows in the current status line with no new token, so setup writes nothing for it. A user who wants another text, or an empty value to turn the mark off, sets it in their own file.
 
-The defaults are tmux **named** colours on purpose, so an 8-colour terminal and an unthemed machine both render readably. `@clux-bar-name-length` must be numeric — `render-clux-conf.sh` refuses a non-numeric value, because a bad `N` corrupts the whole tmux format string `session-list.sh` builds from it.
-
-Also carry the notification colors forward, when a palette was found — these use the **attention** colors, which are designed for high-visibility transient messages. They are two more theming flags, `--notify-bg "<bg_attention>"` / `--notify-fg "<fg_on_attention>"`, and land in `clux.tmux.conf` as:
-
-```tmux
-set -g "@claude-notify-bg" "#EBCB8B"
-set -g "@claude-notify-fg" "#2E3440"
-```
-
-Show the user what was chosen: `Notification style: bg=#EBCB8B fg=#2E3440 (matches your message-style)`.
+The defaults are hex values on purpose: a tmux **named** colour takes the colours of the terminal, so the bar would not be Nord. On a terminal with fewer colours tmux draws the nearest colour.
 
 ## Phase 4: Plan the change and show it
 
@@ -683,11 +684,13 @@ set -g status-interval 1
 set -g status-left-length 150
 set -g monitor-bell on
 set -g bell-action any
+set -g status-style 'bg=#2E3440,fg=#88C0D0'
 set -g 'status-format[0]' '#[align=left] #{@clux_session_bar}#[align=centre]#{@clux_status}#[align=right]#(~/.config/clux/scripts/session-bar-refresh.sh quiet #{client_pid}) '
 source-file -q ~/.config/clux/clux.tmux.conf
 ```
 
 - `status-interval 1`: the busy glyph advances one frame per `status-interval`, so `1` gives a ~1fps pulse. The bar is otherwise event-driven — this interval is only the periodic safety net — and a bare-machine install has exactly one `#()` job on the line, so a quiet tick is cheap (about 30ms/s; see the `throttle.sh` note under §3.7 for a job that is not this one).
+- `status-style`: the Nord background and text, so the whole bar of a bare machine is Nord. Mode 2 never writes it.
 - The `source-file` line is **last**, so clux's hooks register after the status settings they redraw.
 - The result is stock tmux plus a working clux bar and working session keys. Prefix stays `C-b`. Pane keys stay stock.
 
@@ -800,19 +803,15 @@ Call the renderer — never write `clux.tmux.conf` by hand. It emits the six sec
     --agents-command "<3.3 answer, verbatim>" \
     --picker "<3.4 answer>" \
     --agent-refresh-command "run-shell -b $HOME/.config/clux/scripts/session-bar-refresh.sh" \
-    --bar-name-attached-style "<only when detection found it>" \
     --bar-name-length "<only when detection found it>" \
-    --agent-needs-color "<only when detection found it>" \
-    --agent-busy-color "<only when detection found it>" \
-    --notify-bg "<only when detection found it>" \
-    --notify-visual stop on \
+    --notify-visual failure off \
     --notify-sound quota off
 ```
 
 - Pass `--agent-refresh-command` **only** when 3.5 was "Yes".
-- Pass a `--bar-*`, `--agent-*`, `--workspace-text-color` or `--notify-bg/-fg` flag **only** for a value detection actually found.
-- Pass a `--notify-visual` / `--notify-sound` pair **only** for a 3.6 answer that differs from its default. The renderer refuses a type outside `notification stop failure quota prompt teammate sessionend` and a value other than `on` / `off`, and writes nothing on a refusal.
-- `$PWD` inside the agents command must reach the option **unexpanded**; the renderer single-quotes the value for exactly that reason, so pass it through verbatim and do not pre-expand it.
+- Pass a glyph or `--bar-name-length` flag **only** for a value detection actually found. Pass a colour flag **only** when the 3.8 answer was "Keep my colours".
+- Pass a `--notify-visual` / `--notify-sound` pair **only** for a 3.6 answer that section 3.6 says to pass: it differs from the default, or a live option says something else. For a type with no question (`stop`, `prompt`, `teammate`, `sessionend`), pass only a value that was already set. The renderer refuses a type outside `notification stop failure quota prompt teammate sessionend` and a value other than `on` / `off`, and writes nothing on a refusal.
+- `$(pwd)` or `$PWD` inside the agents command must reach the option **unexpanded**; the renderer single-quotes the value for exactly that reason, so pass it through verbatim and do not pre-expand it.
 - The renderer writes no `@clux-session-order`, `@clux_session_bar` or `@clux_status` line. Those three are live server state, and a `set -g` for any of them would reset it on every reload — which for `@clux-session-order` is exactly the failure the reorder keys exist to prevent.
 
 ### 4. Edit the user's tmux.conf
@@ -925,6 +924,9 @@ cp "<backup_path>" "$TMUX_CONF" && tmux source-file "$TMUX_CONF" 2>/dev/null
 ```bash
 DEPLOY_DIR="$HOME/.config/clux/scripts"
 
+# Only for the 3.8 answer "Use Nord": drop each live colour that 3.8 listed.
+# tmux set-option -gu <option>
+
 # Reload and redraw
 tmux source-file "$TMUX_CONF" 2>/dev/null
 tmux refresh-client -S 2>/dev/null
@@ -986,7 +988,7 @@ Show the user:
   ```
   @clux-dir-resolver    autojump
   @clux-editor          nvim
-  @clux-agents-command  claude agents --cwd "$PWD"
+  @clux-agents-command  claude agents --cwd "$(pwd)" --permission-mode auto
   @clux-picker          fzf
   notifications         stop: visual=on · quota: sound=off · everything else: default
   ```

@@ -69,11 +69,14 @@ case "$STATE" in
         # the sub-type, and the table matches map_event_to_type() in
         # helpers.sh so the two hooks stay consistent for the same event:
         #   needs-you  permission_prompt, idle_prompt, agent_needs_input,
-        #              elicitation_dialog, elicitation_url_dialog, a quota
-        #              pause that will NOT resume by itself, or no
+        #              elicitation_dialog, elicitation_url_dialog, a teammate
+        #              that waits for a permission (worker_permission_prompt),
+        #              a sign-in that was not saved (auth_storage_failure), a
+        #              quota pause that will NOT resume by itself, or no
         #              notification_type field at all (grep-fallback parity)
         #   finished   agent_completed — the dashboard's own notice that a
         #              background agent is done
+        #   failed     agent_completed with the message "<label> failed"
         #   no-op      quota_auto_resume_fired (Claude resumed on its own,
         #              its next event states the real state), auth_success,
         #              elicitation_complete/_response, anything unknown
@@ -83,13 +86,28 @@ case "$STATE" in
         # fires on every notification.
         case "$INPUT" in
             *'"notification_type":"agent_completed"'*)
+                # Claude Code writes "<label> failed" or "<label> finished".
+                # Read the message field alone, so that the END of the message
+                # decides and no other field can. Each escaped quote (\") is
+                # dropped first, so the next quote is the end of the field
+                # and a label with a double quote reads whole.
                 WORD="finished"
+                _FLAT="${INPUT//\\\"/}"
+                # With no message field the cut leaves "{", which is not a
+                # failure.
+                _MSG="${_FLAT#*\"message\":\"}"
+                _MSG="${_MSG%%\"*}"
+                case "$_MSG" in
+                    *' failed') WORD="failed" ;;
+                esac
                 ;;
             *'"notification_type":"permission_prompt"'*|\
             *'"notification_type":"idle_prompt"'*|\
             *'"notification_type":"agent_needs_input"'*|\
             *'"notification_type":"elicitation_dialog"'*|\
             *'"notification_type":"elicitation_url_dialog"'*|\
+            *'"notification_type":"worker_permission_prompt"'*|\
+            *'"notification_type":"auth_storage_failure"'*|\
             *'"notification_type":"quota_auto_resume_stale"'*|\
             *'"notification_type":"quota_auto_resume_disabled"'*)
                 WORD="needs-you"

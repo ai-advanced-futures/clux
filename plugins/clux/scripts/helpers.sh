@@ -18,8 +18,8 @@ get_tmux_option() {
 NOTIFY_FILE=$(get_tmux_option "@claude-notify-file" "$HOME/.config/tmux/claude_notification")
 # This is the base path. A caller adds the server name with
 # notify_file_for_server (path.sh) once it knows the server.
-NOTIFY_BG=$(get_tmux_option "@claude-notify-bg" "yellow")
-NOTIFY_FG=$(get_tmux_option "@claude-notify-fg" "black")
+NOTIFY_BG=$(get_tmux_option "@claude-notify-bg" "#EBCB8B")
+NOTIFY_FG=$(get_tmux_option "@claude-notify-fg" "#2E3440")
 NOTIFY_JUMP_KEY=$(get_tmux_option "@claude-notify-jump" "m")
 NOTIFY_DISMISS_KEY=$(get_tmux_option "@claude-notify-dismiss" '`')
 
@@ -27,26 +27,40 @@ NOTIFY_DISMISS_KEY=$(get_tmux_option "@claude-notify-dismiss" '`')
 # Map a Claude hook event (and, for Notification, its notification_type) to
 # the clux notification TYPE that names its @claude-notify-<type>-* options.
 #
-#   map_event_to_type <hook_event_name> [<notification_type>]
+#   map_event_to_type <hook_event_name> [<notification_type>] [<message>]
 #
-# One type per thing the user is asked about in /clux:setup §3.6:
+# THE RULE: a notification is for an event that can need the user. The session
+# is blocked, or stopped, until the user acts. All other events only change
+# the marks in the bar (agent-state.sh). /clux:setup §3.6 asks about the three
+# types that obey the rule:
 #   notification  Claude needs you — permission_prompt, idle_prompt,
-#                 agent_needs_input, an MCP elicitation dialog, or a
+#                 agent_needs_input, an MCP elicitation dialog, a teammate
+#                 that waits for a permission (worker_permission_prompt), a
+#                 sign-in that was not saved (auth_storage_failure), or a
 #                 Notification whose payload carries no type at all (the
 #                 grep fallback in notify-tmux.sh cannot read one)
-#   stop          Claude finished — the Stop event, and the dashboard's own
-#                 agent_completed notification for a background agent
-#   failure       the turn ended on an API error (StopFailure)
-#   quota         Claude paused on, or resumed from, a usage quota
+#   failure       the turn ended on an API error (StopFailure), or the
+#                 dashboard says that a background agent failed
+#                 (agent_completed with the message "<label> failed")
+#   quota         Claude paused on a usage quota and does not resume by
+#                 itself (quota_auto_resume_stale, _disabled)
+#
+# Four more types do not obey the rule. Setup does not ask about them and
+# their defaults are off. Each keeps its @claude-notify-<type>-* options, so
+# an install that set one keeps its behaviour:
+#   stop          Claude finished — the Stop event, and agent_completed with
+#                 the message "<label> finished"
 #   teammate      an agent-team teammate went idle (TeammateIdle)
 #   prompt        the user submitted a prompt
 #   sessionend    the session ended
 #
 # Prints NOTHING for a Notification sub-type clux ignores (auth_success,
-# elicitation_complete, elicitation_response, …). A caller must treat an empty
-# type as "do nothing at all" — 3.7.0 played the notification sound on every
-# Notification before it checked the sub-type, which is the fault this empty
-# return exists to end.
+# elicitation_complete, elicitation_response, quota_auto_resume_fired — Claude
+# resumed by itself, …). A caller must treat an empty type as "do nothing at
+# all" — 3.7.0 played the notification sound on every Notification before it
+# checked the sub-type, which is the fault this empty return exists to end.
+#
+# The sub-type table must match the needs-you branch of agent-state.sh.
 map_event_to_type() {
     case "$1" in
         Stop) echo "stop" ;;
@@ -56,10 +70,18 @@ map_event_to_type() {
         SessionEnd) echo "sessionend" ;;
         Notification)
             case "${2:-}" in
-                ''|permission_prompt|idle_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog)
+                ''|permission_prompt|idle_prompt|agent_needs_input|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt|auth_storage_failure)
                     echo "notification" ;;
-                agent_completed) echo "stop" ;;
-                quota_auto_resume_*) echo "quota" ;;
+                agent_completed)
+                    # Claude Code writes "<label> failed" or "<label> finished".
+                    # Only the END of the message decides: a label can hold
+                    # the word "failed".
+                    case "${3:-}" in
+                        *' failed') echo "failure" ;;
+                        *)          echo "stop" ;;
+                    esac
+                    ;;
+                quota_auto_resume_stale|quota_auto_resume_disabled) echo "quota" ;;
                 *) echo "" ;;
             esac
             ;;
@@ -95,11 +117,10 @@ _get_notification_default_sound() {
     esac
 }
 
-# Visual defaults: ON for the three events the user is otherwise blind to —
-# Claude needs you, Claude stopped on an API error, Claude paused on quota.
-# OFF for the ones that fire every turn (stop, prompt) or rarely matter
-# (teammate, sessionend). /clux:setup §3.6 asks about every one of them and
-# writes only an answer that differs from these.
+# Visual defaults: ON for the three events that can need the user — Claude
+# needs you, Claude stopped on an error, Claude paused on quota. OFF for the
+# ones that need no action (stop, prompt, teammate, sessionend).
+# /clux:setup §3.6 asks about the first three only.
 _get_notification_default_visual() {
     case "$1" in
         notification|failure|quota) echo "on" ;;
@@ -314,18 +335,22 @@ get_agent_frame() {
     printf '%s' "${f//#/##}"
 }
 
-# Agent-state bar colours — foreground only, tmux named colours as defaults so
-# an 8-colour terminal and the user's palette both work. Deliberately NOT wired
+# Agent-state bar colours — foreground only. Every bar default is a colour of
+# the Nord palette (nordtheme.com), so the bar looks the same on each machine:
+# a named colour such as `cyan` takes the colours of the terminal, and the bar
+# is then not Nord. tmux maps a hex value to the nearest colour on a terminal
+# with fewer colours. session-list.sh states the same values for its hot path
+# (test/nord-palette.bats holds the two together). Deliberately NOT wired
 # to CLUX_NOTIFY_BG/CLUX_NOTIFY_FG or @claude-notify-bg/@claude-notify-fg: those
 # env vars are set only by claude-notify.tmux, so on a non-tpm install they are
-# absent and show-notification.sh falls back to hardcoded hexes — inheriting
+# absent and show-notification.sh falls back to its own values — inheriting
 # that would make these colours silently depend on the install method. No
 # background is set — a background would paint a one-column block and fight
 # every theme.
-get_agent_busy_color()      { get_tmux_option "@clux-agent-busy-color"  "cyan"; }
-get_agent_needs_color()     { get_tmux_option "@clux-agent-needs-color" "yellow"; }
-get_agent_done_color()      { get_tmux_option "@clux-agent-done-color"  "green"; }
-get_agent_fail_color()      { get_tmux_option "@clux-agent-fail-color"  "red"; }
+get_agent_busy_color()      { get_tmux_option "@clux-agent-busy-color"  "#88C0D0"; }
+get_agent_needs_color()     { get_tmux_option "@clux-agent-needs-color" "#EBCB8B,bold"; }
+get_agent_done_color()      { get_tmux_option "@clux-agent-done-color"  "#A3BE8C"; }
+get_agent_fail_color()      { get_tmux_option "@clux-agent-fail-color"  "#BF616A"; }
 
 # --- Popup styling ----------------------------------------------------------
 #
@@ -333,12 +358,12 @@ get_agent_fail_color()      { get_tmux_option "@clux-agent-fail-color"  "red"; }
 # with, so its chip matches the session chip on the bar without the user
 # setting anything twice. Defaults are copied from session-list.sh, which
 # states them as literals for its hot path; if one moves, both move.
-get_bar_name_attached_style() { get_tmux_option "@clux-bar-name-attached-style" "bg=magenta,fg=black,bold"; }
-get_bar_bracket_style()       { get_tmux_option "@clux-bar-bracket-style"       "fg=magenta"; }
-get_bar_separator_style()     { get_tmux_option "@clux-bar-separator-style"     "fg=brightblack"; }
+get_bar_name_attached_style() { get_tmux_option "@clux-bar-name-attached-style" "bg=#B48EAD,fg=#2E3440,bold"; }
+get_bar_bracket_style()       { get_tmux_option "@clux-bar-bracket-style"       "fg=#B48EAD"; }
+get_bar_separator_style()     { get_tmux_option "@clux-bar-separator-style"     "fg=#4C566A"; }
 # The rows of the prefix + A list. A light gray, so the letters the typed text
 # matches (drawn in the terminal's own colour, bold) stand out.
-get_workspace_text_color()    { get_tmux_option "@clux-workspace-text-color"    "colour245"; }
+get_workspace_text_color()    { get_tmux_option "@clux-workspace-text-color"    "#7B88A1"; }
 
 # clux_ansi <tmux-style> — translate one tmux style string into an ANSI escape
 # sequence, so a popup (a real terminal, not a tmux format string) can draw in

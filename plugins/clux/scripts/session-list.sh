@@ -84,13 +84,15 @@ esac
 
 # Every other field reproduces get_tmux_option()'s empty-collapses-to-default
 # rule by hand, because the hot path above cannot afford a per-option
-# get_tmux_option (and therefore tmux IPC) call.
-name_attached_style="${name_attached_style:-bg=magenta,fg=black,bold}"
-name_detached_style="${name_detached_style:-fg=magenta}"
-window_active_style="${window_active_style:-bg=blue,fg=white,bold}"
-window_inactive_style="${window_inactive_style:-bg=brightblack,fg=white}"
-bracket_style="${bracket_style:-fg=magenta}"
-separator_style="${separator_style:-fg=brightblack}"
+# get_tmux_option (and therefore tmux IPC) call. The colours are the Nord
+# palette (nordtheme.com), the same values as helpers.sh: if one moves, both
+# move (test/nord-palette.bats).
+name_attached_style="${name_attached_style:-bg=#B48EAD,fg=#2E3440,bold}"
+name_detached_style="${name_detached_style:-fg=#B48EAD}"
+window_active_style="${window_active_style:-bg=#81A1C1,fg=#ECEFF4,bold}"
+window_inactive_style="${window_inactive_style:-bg=#4C566A,fg=#D8DEE9}"
+bracket_style="${bracket_style:-fg=#B48EAD}"
+separator_style="${separator_style:-fg=#4C566A}"
 window_open="${window_open:-❰}"
 window_close="${window_close:-❱}"
 separator="${separator:-│}"
@@ -105,10 +107,10 @@ glyph_busy="${CLUX_AGENT_GLYPH_BUSY:-${glyph_busy:-*}}"
 glyph_needs="${glyph_needs:-!}"
 glyph_done="${glyph_done:-v}"
 glyph_fail="${glyph_fail:-x}"
-busy_color="${busy_color:-cyan}"
-needs_color="${needs_color:-yellow}"
-done_color="${done_color:-green}"
-fail_color="${fail_color:-red}"
+busy_color="${busy_color:-#88C0D0}"
+needs_color="${needs_color:-#EBCB8B,bold}"
+done_color="${done_color:-#A3BE8C}"
+fail_color="${fail_color:-#BF616A}"
 
 sess=$(tmux list-sessions -F "#{session_name}${TAB}#{session_attached}${TAB}#{=${name_length}:session_name}")
 wins=$(tmux list-windows -a -F "#{session_name}${TAB}#{window_active}${TAB}#{window_index}${TAB}#{=${name_length}:window_name}${TAB}#{pane_current_path}" \
