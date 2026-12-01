@@ -684,7 +684,7 @@ STUBEOF
         '$AGENT_BAR' alpha
     "
     [ "$status" -eq 0 ]
-    [ "$output" = '#[fg=yellow]!#[default]' ]
+    [ "$output" = '#[fg=#EBCB8B,bold]!#[default]' ]
 }
 
 @test "renderer: one-argument mode prints a single space for an idle/unknown session" {
@@ -1027,4 +1027,135 @@ STUBEOF
     [ ! -f "$dir/$SRV/%1" ]
     [ -f "$dir/$SRV/%2" ]
     [ ! -f "$dir/$SRV/agents/%1~aa11" ]
+}
+
+# 5.6.0: the sub-type table follows map_event_to_type (helpers.sh).
+@test "writer: a teammate that waits for a permission and a sign-in that was not saved write needs-you" {
+    local dir="$BATS_TEST_TMPDIR/agents" t
+    _write_agent_tmux_stub
+    for t in worker_permission_prompt auth_storage_failure; do
+        rm -f "$dir/$SRV/%2"
+        local JSON="{\"hook_event_name\":\"Notification\",\"message\":\"reviewer needs permission for Bash\",\"notification_type\":\"$t\",\"session_id\":\"s1\"}"
+        run bash -c "
+            export CLUX_AGENT_STATE_DIR='$dir'
+            export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+            printf '%s' '$JSON' | TMUX=dummy TMUX_PANE=%2 '$AGENT_HOOK' needs-you
+        "
+        [ "$status" -eq 0 ]
+        [ "$(cat "$dir/$SRV/%2")" = "needs-you" ] || { echo "$t did not write needs-you"; false; }
+    done
+}
+
+@test "writer: Notification agent_completed with '<label> failed' writes failed" {
+    local dir="$BATS_TEST_TMPDIR/agents"
+    local JSON='{"hook_event_name":"Notification","message":"pr-flow failed","notification_type":"agent_completed","session_id":"s1"}'
+    _write_agent_tmux_stub
+    run bash -c "
+        export CLUX_AGENT_STATE_DIR='$dir'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        printf '%s' '$JSON' | TMUX=dummy TMUX_PANE=%2 '$AGENT_HOOK' needs-you
+    "
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ "$(cat "$dir/$SRV/%2")" = "failed" ]
+}
+
+@test "writer: agent_completed with a double quote in the label still reads the end of the message" {
+    local dir="$BATS_TEST_TMPDIR/agents"
+    _write_agent_tmux_stub
+    printf '%s' '{"hook_event_name":"Notification","message":"say \"hi\" failed","notification_type":"agent_completed","session_id":"s1"}' \
+        > "$BATS_TEST_TMPDIR/payload.json"
+    run bash -c "
+        export CLUX_AGENT_STATE_DIR='$dir'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        TMUX=dummy TMUX_PANE=%2 '$AGENT_HOOK' needs-you < '$BATS_TEST_TMPDIR/payload.json'
+    "
+    [ "$status" -eq 0 ]
+    [ "$(cat "$dir/$SRV/%2")" = "failed" ]
+    printf '%s' '{"hook_event_name":"Notification","message":"say \"it failed\" finished","notification_type":"agent_completed","session_id":"s1"}' \
+        > "$BATS_TEST_TMPDIR/payload.json"
+    run bash -c "
+        export CLUX_AGENT_STATE_DIR='$dir'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        TMUX=dummy TMUX_PANE=%2 '$AGENT_HOOK' needs-you < '$BATS_TEST_TMPDIR/payload.json'
+    "
+    [ "$status" -eq 0 ]
+    [ "$(cat "$dir/$SRV/%2")" = "finished" ]
+}
+
+@test "writer: agent_completed is finished when only the label, or another field, holds 'failed'" {
+    local dir="$BATS_TEST_TMPDIR/agents" JSON
+    _write_agent_tmux_stub
+    for JSON in \
+        '{"hook_event_name":"Notification","message":"fix failed tests finished","notification_type":"agent_completed","session_id":"s1"}' \
+        '{"hook_event_name":"Notification","message":"pr-flow finished","title":"last run failed","notification_type":"agent_completed","session_id":"s1"}' \
+        '{"hook_event_name":"Notification","title":"last run failed","notification_type":"agent_completed","session_id":"s1"}'; do
+        rm -f "$dir/$SRV/%2"
+        run bash -c "
+            export CLUX_AGENT_STATE_DIR='$dir'
+            export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+            printf '%s' '$JSON' | TMUX=dummy TMUX_PANE=%2 '$AGENT_HOOK' needs-you
+        "
+        [ "$status" -eq 0 ]
+        [ "$(cat "$dir/$SRV/%2")" = "finished" ] || { echo "not finished: $JSON"; false; }
+    done
+}
+
+# The two hooks keep their own table of Notification sub-types: this script
+# starts no process on that path, so it does not load helpers.sh. This test
+# is what holds the two tables together.
+@test "parity: agent-state.sh and map_event_to_type agree on each Notification sub-type" {
+    local dir="$BATS_TEST_TMPDIR/agents" t msg type want got n=0
+    _write_agent_tmux_stub
+    mkdir -p "$dir/$SRV"
+    while IFS='|' read -r t msg; do
+        type=$(bash -c "
+            export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+            source '$SCRIPTS_DIR/helpers.sh'
+            map_event_to_type Notification \"\$1\" \"\$2\"
+        " _ "$t" "$msg" < /dev/null)
+        case "$type" in
+            notification|quota) want="needs-you" ;;
+            stop)               want="finished" ;;
+            failure)            want="failed" ;;
+            '')                 want="busy" ;;   # no type: the mark must not change
+            *) echo "type '$type' for $t has no mark in this test"; false ;;
+        esac
+        printf 'busy\n' > "$dir/$SRV/%2"
+        printf '{"hook_event_name":"Notification","message":"%s","notification_type":"%s","session_id":"s1"}' "$msg" "$t" \
+            > "$BATS_TEST_TMPDIR/payload.json"
+        run bash -c "
+            export CLUX_AGENT_STATE_DIR='$dir'
+            export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+            TMUX=dummy TMUX_PANE=%2 '$AGENT_HOOK' needs-you < '$BATS_TEST_TMPDIR/payload.json'
+        "
+        [ "$status" -eq 0 ]
+        got=$(cat "$dir/$SRV/%2")
+        [ "$got" = "$want" ] || { echo "$t ($msg): the type is '$type', the mark is '$got', want '$want'"; false; }
+        n=$((n + 1))
+    done <<'EOF'
+permission_prompt|Claude needs your permission
+idle_prompt|Claude is waiting for your input
+agent_needs_input|pr-flow needs your input
+elicitation_dialog|x
+elicitation_url_dialog|x
+worker_permission_prompt|reviewer needs permission for Bash
+auth_storage_failure|Claude Code login needs attention: credentials could not be saved
+quota_auto_resume_stale|x
+quota_auto_resume_disabled|x
+quota_auto_resume_fired|x
+agent_completed|pr-flow failed
+agent_completed|pr-flow finished
+agent_completed|fix failed tests finished
+auth_success|Claude Code login successful
+elicitation_complete|x
+elicitation_response|x
+push_notification|x
+plugin_notification|x
+model_refusal_fallback|x
+computer_use_enter|x
+computer_use_exit|x
+a_type_that_does_not_exist|x failed
+EOF
+    [ "$n" -eq 22 ]
 }

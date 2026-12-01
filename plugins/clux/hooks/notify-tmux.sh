@@ -50,7 +50,7 @@ else
             IFS= read -r TEAMMATE
         } < <(echo "$INPUT" | jq -r '
             .hook_event_name // "", .session_id // "", .notification_type // "",
-            .cwd // "", .transcript_path // "", .error_type // "",
+            .cwd // "", .transcript_path // "", (.error // .error_type // ""),
             (.teammate_name // .teammate_id // "")' 2>/dev/null)
     fi
     if [ -n "$EVENT" ]; then
@@ -62,7 +62,13 @@ else
         NOTIFICATION_TYPE=$(_grep_field notification_type)
         CWD=$(_grep_field cwd)
         TRANSCRIPT_PATH=$(_grep_field transcript_path)
-        ERROR_TYPE=$(_grep_field error_type)
+        # Claude Code sends the failure as .error, and only StopFailure has
+        # it. .error_type is the name clux read before 5.6.0.
+        ERROR_TYPE=""
+        if [ "$EVENT" = "StopFailure" ]; then
+            ERROR_TYPE=$(_grep_field error)
+            [ -n "$ERROR_TYPE" ] || ERROR_TYPE=$(_grep_field error_type)
+        fi
         # jq reads .teammate_name OR .teammate_id — the fallback must try both.
         TEAMMATE=$(_grep_field teammate_name)
         [ -n "$TEAMMATE" ] || TEAMMATE=$(_grep_field teammate_id)
@@ -70,8 +76,10 @@ else
 fi
 
 # Resolve the clux notification type. Empty means "a Notification sub-type
-# clux ignores" (auth_success and friends): no sound, no entry, nothing.
-TYPE=$(map_event_to_type "$EVENT" "$NOTIFICATION_TYPE")
+# clux ignores" (auth_success and friends): no sound, no entry, nothing. The
+# message goes in too: it is the one thing that tells a failed background
+# agent from a finished one (agent_completed).
+TYPE=$(map_event_to_type "$EVENT" "$NOTIFICATION_TYPE" "$MESSAGE")
 [ -n "$TYPE" ] || exit 0
 
 # A repo can hide the notifications of some of its sessions: the rules in
@@ -92,7 +100,7 @@ fi
 # Default message based on event / type. The payload's own message wins when
 # it has one, except for a failure — which always names its error type.
 if [ "$TYPE" = "failure" ]; then
-    # With an error_type the message states it; with none, the payload's own
+    # With an error type the message states it; with none, the payload's own
     # message stands, falling back to a generic word when that is empty too.
     if [ -n "$ERROR_TYPE" ] || [ -z "$MESSAGE" ]; then
         MESSAGE="Stopped: ${ERROR_TYPE:-error}"
@@ -101,12 +109,7 @@ elif [ -z "$MESSAGE" ]; then
     case "$TYPE" in
         stop)     MESSAGE="Task complete" ;;
         teammate) MESSAGE="Teammate idle${TEAMMATE:+: $TEAMMATE}" ;;
-        quota)
-            case "$NOTIFICATION_TYPE" in
-                quota_auto_resume_fired) MESSAGE="Resumed after quota" ;;
-                *)                       MESSAGE="Paused on usage quota" ;;
-            esac
-            ;;
+        quota)            MESSAGE="Paused on usage quota" ;;
         notification)     MESSAGE="Waiting for input" ;;
         prompt)           MESSAGE="Prompt submitted" ;;
         *)                MESSAGE="Notification" ;;

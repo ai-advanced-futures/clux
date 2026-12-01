@@ -56,8 +56,8 @@ set -g status-left "#(~/.tmux/plugins/clux/scripts/show-notification.sh) "
 | `@claude-notify-file` | `~/.config/tmux/claude_notification` | Queue file path of the `default` server. Each other server adds its name: `<path>-<server name>` |
 | `@claude-notify-jump` | `N` | Jump to notification source |
 | `@claude-notify-dismiss` | `` ` `` | Dismiss top notification |
-| `@claude-notify-bg` | `yellow` | Background color |
-| `@claude-notify-fg` | `black` | Foreground color |
+| `@claude-notify-bg` | `#EBCB8B` | Background color (Nord) |
+| `@claude-notify-fg` | `#2E3440` | Foreground color (Nord) |
 | `@claude-notify-sound` | `on` | `on`, `off`, or custom command (the global fallback for every type below) |
 | `@claude-notify-<type>-visual` | see below | Status-bar badge (and, for an agents workspace, the desktop banner and jump entry) for one type |
 | `@claude-notify-<type>-sound` | see below | `on`, `off`, or a custom command, for one type |
@@ -72,18 +72,26 @@ Each tmux server has its own queue, so a server shows only the notifications of 
 - A background agent writes to the queue of the server that holds its `claude agents` dashboard. clux finds that server from the live `tmux` processes. When no dashboard matches, the notification goes to the `default` server.
 - A script that renames a server runs `~/.config/clux/scripts/rename-notify-file.sh OLD NEW` after the rename. The waiting notifications then move to the new name.
 
-`<type>` names what Claude Code told clux, and each one is a question in `/clux:setup`:
+`<type>` names what Claude Code told clux. A notification is for an event that can need you: the session is blocked, or stopped, until you act. `/clux:setup` asks about these three types:
 
 | Type | Claude Code event | Visual / sound default |
 |------|-------------------|------------------------|
-| `notification` | `Notification` — Claude needs you (permission, idle, `agent_needs_input`, an MCP elicitation dialog) | on / on |
-| `stop` | `Stop`, and `Notification: agent_completed` — Claude finished | off / off |
-| `failure` | `StopFailure` — the turn ended on an API error (rate limit, overloaded, billing, auth) | on / on |
-| `quota` | `Notification: quota_auto_resume_*` — Claude paused on a usage quota | on / on |
-| `prompt` | `UserPromptSubmit` | off / off |
-| `teammate` | `TeammateIdle` — an agent-team teammate went idle | off / off |
+| `notification` | `Notification` — Claude waits for you: a permission (`permission_prompt`, and `worker_permission_prompt` for a teammate), `idle_prompt`, `agent_needs_input`, an MCP elicitation dialog, a sign-in that was not saved (`auth_storage_failure`) | on / on |
+| `failure` | `StopFailure` — the turn ended on an API error (rate limit, overloaded, billing, auth). Also `Notification: agent_completed` when a background agent failed | on / on |
+| `quota` | `Notification: quota_auto_resume_stale`, `quota_auto_resume_disabled` — Claude paused on a usage quota and does not resume by itself | on / on |
 
-Sound defaults to `off` on a machine with no audio player.
+Sound defaults to `off` on a machine with no audio player. For each type, `/clux:setup` gives four answers: visual and sound, visual only, sound only, or nothing.
+
+The other events need no action from you. They change the marks in the session bar, and `/clux:setup` does not ask about them. Each has a type with the default off / off. You can set its options in your own tmux config, and `/clux:setup` and `/clux:upgrade` keep a value that is set:
+
+| Type | Claude Code event | Bar |
+|------|-------------------|-----|
+| `stop` | `Stop`, and `Notification: agent_completed` when a background agent finished | the finished mark |
+| `prompt` | `UserPromptSubmit` | the busy mark |
+| `teammate` | `TeammateIdle` — the teammate sends its result to the lead by itself | no mark |
+| `sessionend` | `SessionEnd` | the mark goes away |
+
+clux ignores `Notification: quota_auto_resume_fired`, because Claude resumed by itself.
 
 Example overrides:
 
@@ -92,6 +100,10 @@ set -g @claude-notify-bg "colour214"
 set -g @claude-notify-fg "colour0"
 set -g @claude-notify-sound "off"
 ```
+
+## Colors
+
+The bar that clux draws uses the [Nord](https://www.nordtheme.com) palette. The Nord values are the defaults of `@claude-notify-bg`, `@claude-notify-fg`, each `@clux-bar-*-style` and each `@clux-agent-*-color`. `/clux:setup` does not read colors from your theme. To use other colors, set the options in your tmux.conf.
 
 ## Theme Examples
 

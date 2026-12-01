@@ -451,6 +451,34 @@ STUBEOF
     [[ "$output" == *'"terminalSequence"'* ]] || false
 }
 
+# The payload Claude Code sends (2.1.333): .error, .error_details and
+# .last_assistant_message. clux read .error_type alone before 5.6.0, so each
+# failure showed the word "error".
+@test "agent path: StopFailure names the .error field of the payload" {
+    local JSON='{"hook_event_name":"StopFailure","session_id":"s-fail-003","cwd":"/fake/proj","error":"rate_limit","error_details":"429 Too Many Requests","last_assistant_message":"API Error: Rate limit reached"}'
+    run bash -c "
+        export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        printf '%s' '$JSON' | TMUX= '$NOTIFY_HOOK'
+    "
+    [ "$status" -eq 0 ]
+    grep -qF "Stopped: rate_limit" "$QUEUE_FILE" || { cat "$QUEUE_FILE"; false; }
+}
+
+# A raw control byte in the payload is not valid JSON, so jq fails and the
+# grep fallback reads the fields.
+@test "agent path: the grep fallback reads the .error field too" {
+    printf '{"hook_event_name":"StopFailure","session_id":"s-fail-004","cwd":"/fake/proj","error":"billing_error","last_assistant_message":"a\001b"}' \
+        > "$BATS_TEST_TMPDIR/payload.json"
+    run bash -c "
+        export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        TMUX= '$NOTIFY_HOOK' < '$BATS_TEST_TMPDIR/payload.json'
+    "
+    [ "$status" -eq 0 ]
+    grep -qF "Stopped: billing_error" "$QUEUE_FILE" || { cat "$QUEUE_FILE"; false; }
+}
+
 @test "agent path: StopFailure with @claude-notify-failure-visual off writes nothing" {
     _write_visual_tmux_stub
     local JSON='{"hook_event_name":"StopFailure","session_id":"s-fail-002","cwd":"/fake/proj","error_type":"overloaded"}'
@@ -755,4 +783,76 @@ _settle_sound() { sleep 0.5; }
         sleep 0.1; i=$((i + 1))
     done
     grep -qF 'notification-sound' "$stub_log"
+}
+
+# ---------------------------------------------------------------------------
+# 5.6.0: a notification is for an event that can need the user.
+# ---------------------------------------------------------------------------
+@test "agent path: a background agent that failed uses the failure preference (default on)" {
+    local JSON='{"hook_event_name":"Notification","notification_type":"agent_completed","session_id":"s-bgfail-001","cwd":"/fake/proj","message":"pr-flow failed"}'
+    run bash -c "
+        export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        printf '%s' '$JSON' | TMUX= '$NOTIFY_HOOK'
+    "
+    [ "$status" -eq 0 ]
+    grep -qF "|||agent:s-bgfail-001" "$QUEUE_FILE" || false
+    # The failure marker and the message of the payload, not "Stopped: error".
+    grep -qF "✗ " "$QUEUE_FILE" || { cat "$QUEUE_FILE"; false; }
+    grep -qF "pr-flow failed" "$QUEUE_FILE" || { cat "$QUEUE_FILE"; false; }
+}
+
+@test "agent path: a background agent that finished stays off by default" {
+    local JSON='{"hook_event_name":"Notification","notification_type":"agent_completed","session_id":"s-bgdone-001","cwd":"/fake/proj","message":"fix failed tests finished"}'
+    run bash -c "
+        export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        printf '%s' '$JSON' | TMUX= '$NOTIFY_HOOK'
+    "
+    [ "$status" -eq 0 ]
+    ! grep -qF "|||agent:s-bgdone-001" "$QUEUE_FILE" 2>/dev/null
+}
+
+@test "agent path: a teammate that waits for a permission and a sign-in that was not saved are queued" {
+    local t
+    for t in worker_permission_prompt auth_storage_failure; do
+        local JSON="{\"hook_event_name\":\"Notification\",\"notification_type\":\"$t\",\"session_id\":\"s-$t\",\"cwd\":\"/fake/proj\",\"message\":\"reviewer needs permission for Bash\"}"
+        run bash -c "
+            export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+            export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+            printf '%s' '$JSON' | TMUX= '$NOTIFY_HOOK'
+        "
+        [ "$status" -eq 0 ]
+        grep -qF "|||agent:s-$t" "$QUEUE_FILE" || { echo "$t not queued"; false; }
+    done
+}
+
+@test "agent path: quota_auto_resume_fired plays no sound and queues nothing" {
+    local stub_log="$BATS_TEST_TMPDIR/stub.log"
+    local JSON='{"hook_event_name":"Notification","notification_type":"quota_auto_resume_fired","session_id":"s-resume-001","cwd":"/fake/proj"}'
+    run bash -c "
+        export STUB_LOG='$stub_log'
+        export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        printf '%s' '$JSON' | TMUX= '$NOTIFY_HOOK'
+    "
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    ! grep -qF "|||agent:s-resume-001" "$QUEUE_FILE" 2>/dev/null
+    ! grep -qE "afplay|paplay|pw-play|aplay|ffplay" "$stub_log" 2>/dev/null
+}
+
+# The grep fallback (a raw control byte makes jq fail) must find a failed
+# background agent too.
+@test "agent path: the grep fallback finds a failed background agent" {
+    local JSON
+    JSON=$(printf '{"hook_event_name":"Notification","notification_type":"agent_completed","session_id":"s-bgfail-002","cwd":"/fake/proj","message":"pr-flow failed","x":"a\001b"}')
+    run bash -c "
+        export CLUX_NOTIFY_FILE='$QUEUE_FILE'
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        printf '%s' '$JSON' | TMUX= '$NOTIFY_HOOK'
+    "
+    [ "$status" -eq 0 ]
+    grep -qF "|||agent:s-bgfail-002" "$QUEUE_FILE" || false
+    grep -qF "✗ " "$QUEUE_FILE" || { cat "$QUEUE_FILE"; false; }
 }

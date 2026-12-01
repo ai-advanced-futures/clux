@@ -128,7 +128,7 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=yellow]!#[default]"* ]]
+    [[ "$output" == *"#[fg=#EBCB8B,bold]!#[default]"* ]]
 }
 
 @test "session-list: resolves agent-query.sh next to itself, not at the deploy path" {
@@ -152,7 +152,7 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=cyan]*#[default]"* ]]
+    [[ "$output" == *"#[fg=#88C0D0]*#[default]"* ]]
 }
 
 @test "session-list: 3 agent rows over real newlines — REGRESSION for the 2026-08-16 bar-emptying fault" {
@@ -175,9 +175,9 @@ STUBEOF
     # nothing — non-empty output is the load-bearing assertion here.
     [ -n "$output" ]
     # Every glyph must appear, one per session — not just the first.
-    [[ "$output" == *"#[fg=cyan]*#[default]"* ]]
-    [[ "$output" == *"#[fg=yellow]!#[default]"* ]]
-    [[ "$output" == *"#[fg=green]v#[default]"* ]]
+    [[ "$output" == *"#[fg=#88C0D0]*#[default]"* ]]
+    [[ "$output" == *"#[fg=#EBCB8B,bold]!#[default]"* ]]
+    [[ "$output" == *"#[fg=#A3BE8C]v#[default]"* ]]
     # And every session name still renders — the bar is not partially eaten.
     [[ "$output" == *"alpha"* ]]
     [[ "$output" == *"beta"* ]]
@@ -238,7 +238,7 @@ STUBEOF
     [ "$status" -eq 0 ]
     # Custom busy glyph+color used instead of the default "*"/cyan.
     [[ "$output" == *"#[fg=orange]B#[default]"* ]]
-    [[ "$output" != *"#[fg=cyan]*#[default]"* ]]
+    [[ "$output" != *"#[fg=#88C0D0]*#[default]"* ]]
     # Custom name style, bracket glyphs and separator all honoured.
     [[ "$output" == *"#[bg=red,fg=white] alpha "* ]]
     [[ "$output" == *"#[fg=red]<#[default]"* ]]
@@ -277,7 +277,7 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=red]x#[default]"* ]]
+    [[ "$output" == *"#[fg=#BF616A]x#[default]"* ]]
 }
 
 @test "session-list: default colours apply when the options are unset" {
@@ -294,8 +294,8 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=yellow]!#[default]"* ]]
-    [[ "$output" == *"#[bg=magenta,fg=black,bold] alpha "* ]]
+    [[ "$output" == *"#[fg=#EBCB8B,bold]!#[default]"* ]]
+    [[ "$output" == *"#[bg=#B48EAD,fg=#2E3440,bold] alpha "* ]]
     [[ "$output" == *"❰"* ]]
     [[ "$output" == *"❱"* ]]
     [[ "$output" == *"│"* ]]
@@ -339,7 +339,7 @@ STUBEOF
     # Attached session gets the bracketed window list.
     [[ "$output" == *"❰"*"editor"*"❱"* ]]
     # Detached session uses the plain detached style, no window brackets for it.
-    [[ "$output" == *"#[fg=magenta] idle "* ]]
+    [[ "$output" == *"#[fg=#B48EAD] idle "* ]]
 }
 
 # ---------------------------------------------------------------------------
@@ -363,8 +363,8 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=cyan]ZZ#[default]"* ]]
-    [[ "$output" != *"#[fg=cyan]*#[default]"* ]]
+    [[ "$output" == *"#[fg=#88C0D0]ZZ#[default]"* ]]
+    [[ "$output" != *"#[fg=#88C0D0]*#[default]"* ]]
 }
 
 @test "session-list: unset CLUX_AGENT_GLYPH_BUSY still honours the @clux-agent-glyph-busy option" {
@@ -384,7 +384,7 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=cyan]@#[default]"* ]]
+    [[ "$output" == *"#[fg=#88C0D0]@#[default]"* ]]
 }
 
 @test "session-list: both unset falls back to the plain * default" {
@@ -401,7 +401,7 @@ STUBEOF
         '$LIST_SCRIPT'
     "
     [ "$status" -eq 0 ]
-    [[ "$output" == *"#[fg=cyan]*#[default]"* ]]
+    [[ "$output" == *"#[fg=#88C0D0]*#[default]"* ]]
 }
 
 @test "session-list: the env override changes only the busy column — rest of the bar is unaffected" {
@@ -435,7 +435,7 @@ STUBEOF
     local plain overridden expect
     plain="$(cat "$BATS_TEST_TMPDIR/plain.out")"
     overridden="$(cat "$BATS_TEST_TMPDIR/overridden.out")"
-    expect="${plain//\#\[fg=cyan\]\*\#\[default\]/\#[fg=cyan]Q\#[default]}"
+    expect="${plain//\#\[fg=\#88C0D0\]\*\#\[default\]/\#[fg=\#88C0D0]Q\#[default]}"
     [ "$overridden" = "$expect" ]
 }
 
@@ -461,9 +461,10 @@ STUBEOF
 
     # Three fields spread across the batched read — first third, middle, and
     # near the end — so a split that fails anywhere is caught. The session is
-    # detached, so it is the DETACHED name style that renders here.
-    "$REAL_TMUX" -L "$sock" set-option -g @clux-bar-name-detached-style "fg=#B48EAD,bold"
-    "$REAL_TMUX" -L "$sock" set-option -g @clux-bar-separator-style     "fg=#4C566A"
+    # detached, so it is the DETACHED name style that renders here. No value is
+    # a default, so a fallback shows.
+    "$REAL_TMUX" -L "$sock" set-option -g @clux-bar-name-detached-style "fg=#D08770,bold"
+    "$REAL_TMUX" -L "$sock" set-option -g @clux-bar-separator-style     "fg=#5E81AC"
     "$REAL_TMUX" -L "$sock" set-option -g @clux-bar-separator           "SEPGLYPH"
 
     local out
@@ -476,13 +477,13 @@ STUBEOF
     [ -n "$out" ] || { echo "renderer produced no output"; false; }
 
     # The configured values arrived — i.e. the batched read really split.
-    [[ "$out" == *"fg=#B48EAD,bold"* ]] || { echo "detached name style missing: $out"; false; }
-    [[ "$out" == *"fg=#4C566A"*      ]] || { echo "separator style missing: $out"; false; }
+    [[ "$out" == *"fg=#D08770,bold"* ]] || { echo "detached name style missing: $out"; false; }
+    [[ "$out" == *"fg=#5E81AC"*      ]] || { echo "separator style missing: $out"; false; }
     [[ "$out" == *"SEPGLYPH"*        ]] || { echo "separator glyph missing: $out"; false; }
 
     # No default leaked in as the symptom of an unsplit read...
-    [[ "$out" != *"fg=magenta"*     ]] || { echo "fell back to the default name style: $out"; false; }
-    [[ "$out" != *"fg=brightblack"* ]] || { echo "fell back to the default separator style: $out"; false; }
+    [[ "$out" != *"fg=#B48EAD"*     ]] || { echo "fell back to the default name style: $out"; false; }
+    [[ "$out" != *"fg=#4C566A"* ]] || { echo "fell back to the default separator style: $out"; false; }
     # ...and no separator, raw or escaped, reached the screen.
     [[ "$out" != *'\037'* ]] || { echo "escaped separator leaked into the bar: $out"; false; }
     [[ "$out" != *"$SEP"* ]] || { echo "raw separator leaked into the bar: $out"; false; }

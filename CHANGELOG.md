@@ -2,6 +2,28 @@
 
 All notable changes to clux are documented here.
 
+## [5.6.0]
+
+### Added
+
+- **`/clux:setup` has a "Nothing" answer for each notification.** Each question now has one answer: visual and sound, visual only, sound only, or nothing. Before, "nothing" was an empty multi-select with no row of its own
+- **"Bypass permissions" in the agents command question:** `claude agents --cwd "$(pwd)" --permission-mode bypassPermissions`. The row says that it turns off the permission prompts in each workspace
+- **A teammate that waits for a permission gives a notification** (`worker_permission_prompt`) and the needs-you mark in the bar. Before, clux ignored this event
+- **A sign-in that was not saved gives a notification** (`auth_storage_failure`). Claude Code says that the login needs attention
+
+### Changed
+
+- **`/clux:setup` asks only about the events that can need you:** Claude needs you, the work failed, and a quota pause that does not end by itself. The questions for "finished", "prompt submitted" and "teammate idle" are gone. These events only change the marks in the session bar. Their options (`@claude-notify-stop-*`, `-prompt-*`, `-teammate-*`, `-sessionend-*`) continue to operate, and `/clux:setup` and `/clux:upgrade` keep a value that is set
+- **No notification when Claude resumes by itself after a quota pause** (`quota_auto_resume_fired`). Before, this event used the `quota` setting and gave an alert that needed no action
+- **The default agents command is `claude agents --cwd "$(pwd)" --permission-mode auto`** (was `claude agents --cwd "$PWD"`). An install that has an `@clux-agents-command` keeps it. An install with no value uses the new default
+- **The clux bar is always Nord.** The defaults of the bar, agent and notification colors are Nord values (were tmux named colors, which take the colors of the terminal). `/clux:setup` does not read colors from your theme. When a live clux color is not Nord, setup asks one time: use Nord, or keep your colors. A bare-machine install also sets a Nord `status-style`. `/clux:upgrade` keeps the colors that `clux.tmux.conf` has
+- `/clux:setup` writes an answer that is equal to a default when a live option says something else. Before, "off" for a notification that was on had no effect until the tmux server restarted
+
+### Fixed
+
+- **A background agent that failed shows as failed.** Claude Code sends one event (`agent_completed`) for an agent that finished and for an agent that failed. clux showed the two as finished. A failed agent now uses the `failure` setting and gets the red mark in the bar
+- **A failed turn names its error.** Claude Code sends the error of `StopFailure` in the `error` field, and clux read `error_type`. Each failure showed `Stopped: error`. It now shows, for example, `Stopped: rate_limit`
+
 ## [5.5.0]
 
 ### Changed

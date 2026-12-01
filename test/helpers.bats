@@ -1372,7 +1372,62 @@ _ansi() {
     "
     [ "$status" -eq 0 ]
     # Same literals session-list.sh states for its hot path.
-    [[ "$output" == *"bg=magenta,fg=black,bold"* ]] || { echo "$output"; false; }
-    [[ "$output" == *"fg=magenta"* ]]               || { echo "$output"; false; }
-    [[ "$output" == *"fg=brightblack"* ]]           || { echo "$output"; false; }
+    [[ "$output" == *"bg=#B48EAD,fg=#2E3440,bold"* ]] || { echo "$output"; false; }
+    [[ "$output" == *"fg=#B48EAD"* ]]               || { echo "$output"; false; }
+    [[ "$output" == *"fg=#4C566A"* ]]               || { echo "$output"; false; }
+}
+
+# ---------------------------------------------------------------------------
+# map_event_to_type: a notification is for an event that can need the user
+# (5.6.0). The table is the one in helpers.sh and in agent-state.sh.
+# ---------------------------------------------------------------------------
+_map_type() {
+    bash -c "
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        source '$SCRIPTS_DIR/helpers.sh'
+        map_event_to_type \"\$@\"
+    " _ "$@"
+}
+
+@test "map_event_to_type: each sub-type that waits for the user is 'notification'" {
+    local t
+    for t in permission_prompt idle_prompt agent_needs_input elicitation_dialog \
+             elicitation_url_dialog worker_permission_prompt auth_storage_failure ''; do
+        [ "$(_map_type Notification "$t")" = "notification" ] || { echo "[$t] is not notification"; false; }
+    done
+}
+
+@test "map_event_to_type: agent_completed is 'failure' only when the message ends with ' failed'" {
+    [ "$(_map_type Notification agent_completed 'pr-flow failed')" = "failure" ]
+    [ "$(_map_type Notification agent_completed 'pr-flow finished')" = "stop" ]
+    # The label can hold the word. Only the end of the message decides.
+    [ "$(_map_type Notification agent_completed 'fix failed tests finished')" = "stop" ]
+    [ "$(_map_type Notification agent_completed 'failed')" = "stop" ]
+    [ "$(_map_type Notification agent_completed)" = "stop" ]
+}
+
+@test "map_event_to_type: a quota pause is 'quota', a resume without help is nothing" {
+    [ "$(_map_type Notification quota_auto_resume_stale)" = "quota" ]
+    [ "$(_map_type Notification quota_auto_resume_disabled)" = "quota" ]
+    [ -z "$(_map_type Notification quota_auto_resume_fired)" ]
+}
+
+@test "map_event_to_type: a sub-type that needs no action is nothing" {
+    local t
+    for t in auth_success elicitation_complete elicitation_response push_notification \
+             plugin_notification model_refusal_fallback computer_use_enter; do
+        [ -z "$(_map_type Notification "$t")" ] || { echo "[$t] gave a type"; false; }
+    done
+}
+
+@test "notification defaults: on for the three types that can need the user, off for the others" {
+    run bash -c "
+        export PATH='$BATS_TEST_TMPDIR/stubs:$PATH'
+        source '$SCRIPTS_DIR/helpers.sh'
+        for t in notification failure quota stop prompt teammate sessionend; do
+            printf '%s=%s ' \"\$t\" \"\$(_get_notification_default_visual \"\$t\")\"
+        done
+    "
+    [ "$status" -eq 0 ]
+    [ "$output" = "notification=on failure=on quota=on stop=off prompt=off teammate=off sessionend=off " ]
 }
